@@ -4,7 +4,13 @@ param(
     [switch]$Book,
     [switch]$Check,
     [int]$Jobs = 0,
-    [string]$GameExe = ''
+    [string]$GameExe = '',
+    [ValidateSet('balanced', 'performance', 'low-gpu')]
+    [string]$GpuMode = 'balanced',
+    [string]$ConfigPath = 'victory-config.json',
+    [switch]$Headless,
+    [switch]$SkipBook,
+    [switch]$NoWait
 )
 
 $ErrorActionPreference = 'Continue'
@@ -16,6 +22,7 @@ $DataDir = Join-Path $Root 'data'
 $Logs = Join-Path $Root 'logs'
 $TmpDir = Join-Path $Root 'tmp'
 $GamePathFile = Join-Path $Root 'game-path.txt'
+$ConfigFile = Join-Path $Root $ConfigPath
 
 if (-not (Test-Path -LiteralPath $Runner)) {
     Write-Host "ERROR: victory-nvidia-amd.exe not found: $Runner" -ForegroundColor Red
@@ -23,11 +30,14 @@ if (-not (Test-Path -LiteralPath $Runner)) {
 }
 
 $null = New-Item -ItemType Directory -Force $Cache, $DataDir, $Logs, $TmpDir
-$env:VICTORY_CACHE_DIR = $Cache
-$env:VICTORY_DATA_DIR = $DataDir
-$env:VICTORY_FIDELITYFX_DIR = $FfxDir
-$env:TEMP = $TmpDir
-$env:TMP = $TmpDir
+
+# Load configuration module
+$ConfigModule = Join-Path $PSScriptRoot 'config.psm1'
+if (Test-Path -LiteralPath $ConfigModule) {
+    Import-Module -Name $ConfigModule -Force
+} else {
+    Write-Host "WARNING: Config module not found at $ConfigModule, using built-in defaults" -ForegroundColor Yellow
+}
 
 $pipelinesDir = Join-Path $Cache 'pipelines'
 $known = Join-Path $pipelinesDir 'known-pipelines.bin'
@@ -99,28 +109,212 @@ function Get-BookBytes {
     if (Test-Path -LiteralPath $known) { (Get-Item -LiteralPath $known).Length } else { 0 }
 }
 
-if ($Book -or (Get-BookBytes) -lt 1MB) {
+# Hardware detection
+$ramGb = 16.0
+try {
+    $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+    if ($cs -and $cs.TotalPhysicalMemory) {
+        $ramGb = [Math]::Round($cs.TotalPhysicalMemory / 1GB, 1)
+    }
+} catch {}
+
+$gpuName = 'AMD GPU'
+$vramMb = 8192
+try {
+    $present = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue)
+    $presentNames = @($present | ForEach-Object { $_.Name })
+    $regClass = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
+    $best = Get-ChildItem $regClass -ErrorAction SilentlyContinue |
+        Where-Object { $_.PSChildName -match '^\d{4}$' } |
+        ForEach-Object {
+            $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
+            if (-not $p -or -not $p.DriverDesc) { return }
+            $raw = $p.'HardwareInformation.qwMemorySize'
+            if ($raw -is [byte[]] -and $raw.Length -ge 8) { $raw = [BitConverter]::ToInt64($raw, 0) }
+            $mb = if ($raw) { [int64]([int64]$raw / 1MB) } else { 0 }
+            [pscustomobject]@{ Name = "$($p.DriverDesc)"; MB = $mb }
+        } |
+        Where-Object { $_.MB -gt 0 -and ($presentNames.Count -eq 0 -or $presentNames -contains $_.Name) } |
+        Sort-Object MB -Descending |
+        Select-Object -First 1
+    if ($best) {
+        $gpuName = $best.Name
+        $vramMb = [int]$best.MB
+    } elseif ($present.Count -gt 0) {
+        $gpuName = $present[0].Name
+    }
+} catch {}
+
+$cores = [Math]::Max(4, [Environment]::ProcessorCount)
+
+$driveLetter = 'C:'
+if ($GameExe) { $driveLetter = $GameExe.Substring(0, 1).ToUpperInvariant() + ':' }
+elseif ($env:VICTORY_GAME_EXE) { $driveLetter = $env:VICTORY_GAME_EXE.Substring(0, 1).ToUpperInvariant() + ':' }
+
+$isHdd = $false
+try {
+    $part = Get-Partition -DriveLetter $driveLetter.TrimEnd(':') -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($part) {
+        $disk = Get-PhysicalDisk -ErrorAction SilentlyContinue | Where-Object { $_.DeviceId -eq "$($part.DiskNumber)" } | Select-Object -First 1
+        if ($disk -and $disk.MediaType -eq 'HDD') { $isHdd = $true }
+    }
+} catch {}
+
+# Load configuration with hardware-aware defaults
+$hwInfo = @{
+    VramMb = $vramMb
+    RamGb = $ramGb
+    Cores = $cores
+    Workers = [Math]::Max(2, [Math]::Min(6, [int][Math]::Floor($cores / 2)))
+    IsHdd = $isHdd
+    WindowsBarMb = if ($vramMb -ge 14000) { 3072 } elseif ($vramMb -ge 9500) { 1024 } else { 0 }
+}
+$config = @{ gpuMode = $GpuMode }
+if (Test-Path Function:\Load-Config) {
+    $config = Load-Config -ConfigPath $ConfigFile -Overrides $hwInfo
+    $config.gpuMode = $GpuMode  # Command line overrides config file
+} else {
+    # Fallback: use built-in Get-DefaultConfig logic
+    $config = @{
+        textureRoomPercent = if ($vramMb -ge 14000) { 80 } elseif ($vramMb -ge 10000) { 75 } elseif ($vramMb -ge 8000) { 70 } else { 65 }
+        pipelineWorkers = [Math]::Max(2, [Math]::Min(6, [int][Math]::Floor($cores / 2)))
+        thinThreads = [Math]::Max(2, [Math]::Min(6, [int][Math]::Floor($cores / 2)))
+        joinParts = if ($vramMb -ge 14000) { 8 } elseif ($vramMb -ge 10000) { 6 } elseif ($vramMb -ge 8000) { 5 } else { 4 }
+        dstorageWorkers = if ($isHdd) { 4 } else { 6 }
+        frameGen = $false  # No frame gen during warmup
+        upscaleMode = 'quality'
+        console = 'series-s'
+        native1440p = $false
+        allowTearing = $true
+        vsync = $false
+        borderless = $true
+        frameIntervalMs = 16.667
+        residency = $true
+        allocatorTrim = $true
+        listPoolIdleS = 15
+        lateWaitLists = 128
+        waitResident = 'textures'
+        watchdogSecs = 180
+        pipelineBook = $true
+        thin = $true
+        relay = 2
+        relayCopy = $true
+        wideBack = $true
+        cardRehashRuns = 1
+        joinCopies = 1
+        cardSteps = 2
+        cardAwake = $true
+        cardBuffersMinKb = 64
+        indirectWindow = $true
+        indirectBatch = 2
+        uploadAhead = $true
+        showAfter = $true
+        mapThreads = 1
+        texspkPassMs = 24
+        passesHot = $true
+        helperPriority = $true
+        wcNoBack = $true
+        wcNoBackMinKb = 1024
+        softViews = 'copies'
+        texturePool = $true
+        ripeBlocks = 0
+        textureNoWait = $true
+        textureCatchup = $true
+        textureStageMs = 32
+        levelsOnDemand = $false
+        preludeUploads = $true
+        showNewLater = $true
+        poolSmall = $false
+        tabledReread = $true
+        queueHostTextures = $false
+        heapSyncFirst = $true
+        syncInPlace = $true
+        spansQuick = $true
+        syncFine = $true
+        heapSyncAtSubmit = $true
+        kbmPc = $true
+        onePad = $true
+        log = 'warn,victory_gpu::host=info,victory_gpu::streamline=info'
+        timerLog = $true
+        fsrUpscale = $true
+        framegenHudless = $true
+        dlssMode = 'quality'
+        windowsBarMb = if ($vramMb -ge 14000) { 3072 } elseif ($vramMb -ge 9500) { 1024 } else { 0 }
+    }
+    # Apply GPU mode overrides
+    switch ($GpuMode) {
+        'low-gpu' {
+            $config.textureRoomPercent = [Math]::Min($config.textureRoomPercent, 65)
+            $config.pipelineWorkers = 2
+            $config.thinThreads = 2
+            $config.joinParts = 4
+            $config.dstorageWorkers = 3
+        }
+        'performance' {
+            $config.textureRoomPercent = [Math]::Min($config.textureRoomPercent + 5, 86)
+            $config.pipelineWorkers = [Math]::Min($config.pipelineWorkers + 1, 6)
+            $config.thinThreads = [Math]::Min($config.thinThreads + 1, 6)
+            $config.joinParts = [Math]::Min($config.joinParts + 2, 8)
+        }
+    }
+}
+
+# Step 1: Book pipelines (unless skipped or already booked)
+if (-not $SkipBook -and (Get-BookBytes) -lt 1MB) {
     $Exe = Find-GameForBook $GameExe
     if (-not $Exe) {
         Write-Host 'ERROR: game_scarlett_master.exe not found for step 1 (book).' -ForegroundColor Red
         exit 2
     }
-    Write-Host '== step 1 of 2: the title starts once (~5 min) to record its pipelines, then closes.'
-    Write-Host '   Leave its window alone: Enter is pressed automatically.'
-    $env:VICTORY_PIPELINE_BOOK = '1'
-    $env:VICTORY_WAIT_RESIDENT = 'textures'
-    $env:VICTORY_WATCHDOG_SECS = '180'
-    $env:VICTORY_WINDOWS_BAR_MB = '1024'
-    $env:VICTORY_MENU_CONSOLE = 'series-s'
-    $env:VICTORY_KEYS = '40:Enter,50:Enter,60:Enter,75:Enter,90:Enter'
+    Write-Host '== step 1 of 2: recording pipeline list'
+    if ($Headless) {
+        Write-Host '   Headless mode: no game window will be shown.'
+    } else {
+        Write-Host '   The title starts once (~5 min) to record its pipelines, then closes.'
+        Write-Host '   Leave its window alone: Enter is pressed automatically.'
+    }
 
-    $title = Start-Process $Runner -ArgumentList 'run', "`"$Exe`"", '--console', 'series-s', '--execute' `
+    # Export warmup config to environment
+    if (Test-Path Function:\Export-ConfigForWarm) {
+        $envVars = Export-ConfigForWarm -Config $config -FoundExe $Exe -CacheDir $Cache -DataDir $DataDir -FfxDir $FfxDir -TmpDir $TmpDir -LogsDir $Logs -IsHdd $isHdd -Headless $Headless
+        foreach ($kv in $envVars.GetEnumerator()) {
+            Set-Item -Path "Env:$($kv.Key)" -Value $kv.Value -Force
+        }
+    } else {
+        # Fallback inline env var setting
+        $env:VICTORY_CACHE_DIR = $Cache
+        $env:VICTORY_DATA_DIR = $DataDir
+        $env:VICTORY_FIDELITYFX_DIR = $FfxDir
+        $env:TEMP = $TmpDir
+        $env:TMP = $TmpDir
+        $env:VICTORY_PIPELINE_BOOK = '1'
+        $env:VICTORY_WAIT_RESIDENT = 'textures'
+        $env:VICTORY_WATCHDOG_SECS = '180'
+        $env:VICTORY_WINDOWS_BAR_MB = if ($vramMb -ge 9500) { '1024' } else { '0' }
+        $env:VICTORY_MENU_CONSOLE = 'series-s'
+        if (-not $Headless) {
+            $env:VICTORY_KEYS = '40:Enter,50:Enter,60:Enter,75:Enter,90:Enter'
+        }
+        $env:VICTORY_LOG = 'warn,victory_gpu::host=info,victory_gpu::streamline=info'
+        $env:VICTORY_TIMER_LOG = '1'
+    }
+
+    $procArgs = @('run', "`"$Exe`"", '--console', 'series-s', '--execute')
+    if ($Headless) {
+        $procArgs += '--headless'
+    }
+
+    $title = Start-Process $Runner -ArgumentList $procArgs `
         -WorkingDirectory $Root -NoNewWindow -PassThru `
         -RedirectStandardOutput (Join-Path $Logs 'warm-book.txt') `
         -RedirectStandardError (Join-Path $Logs 'warm-book-log.txt')
     $began = Get-Date
     $size = Get-BookBytes
     $changed = $began
+
+    $timeoutSec = if ($Headless) { 180 } else { 300 }
+    $idleTimeoutSec = if ($Headless) { 30 } else { 60 }
+
     try {
         while (-not $title.HasExited) {
             Start-Sleep -Seconds 5
@@ -129,7 +323,7 @@ if ($Book -or (Get-BookBytes) -lt 1MB) {
             if ($bytes -ne $size) { $size = $bytes; $changed = $now }
             $ran = ($now - $began).TotalSeconds
             Write-Host ("`r   {0,3:N0} s, {1:N1} MB written down   " -f $ran, ($size / 1MB)) -NoNewline
-            if (($ran -ge 270 -and ($now - $changed).TotalSeconds -ge 60) -or $ran -ge 480) { break }
+            if (($ran -ge $timeoutSec -and ($now - $changed).TotalSeconds -ge $idleTimeoutSec) -or $ran -ge 480) { break }
         }
     } finally {
         Write-Host ''
@@ -143,10 +337,13 @@ if ($Book -or (Get-BookBytes) -lt 1MB) {
         Write-Host "error: step 1 did not record pipelines. Check $Logs\warm-book-log.txt" -ForegroundColor Red
         exit 1
     }
+} elseif ($SkipBook) {
+    Write-Host '== step 1 of 2: skipped via -SkipBook'
 } else {
     Write-Host ("== step 1 of 2: known-pipelines.bin already recorded ({0:N1} MB)." -f ((Get-BookBytes) / 1MB))
 }
 
+# Step 2: Compile pipelines
 $warmArgs = @('warm')
 if ($Used) { $warmArgs += '--used' }
 if ($Limit -gt 0) { $warmArgs += @('--limit', "$Limit") }
@@ -155,6 +352,24 @@ $warmArgs += '--library'
 
 Write-Host "== step 2 of 2: compiling host pipelines + packing host-pipelines.bin ($($warmArgs -join ' '))"
 Write-Host '   Runs at idle priority; Ctrl+C pauses safely and the next run resumes.'
+
+# Export config for compilation step
+if (Test-Path Function:\Export-ConfigForWarm) {
+    $envVars = Export-ConfigForWarm -Config $config -FoundExe '' -CacheDir $Cache -DataDir $DataDir -FfxDir $FfxDir -TmpDir $TmpDir -LogsDir $Logs -IsHdd $isHdd -Headless $true
+    foreach ($kv in $envVars.GetEnumerator()) {
+        Set-Item -Path "Env:$($kv.Key)" -Value $kv.Value -Force
+    }
+} else {
+    # Fallback inline
+    $env:VICTORY_CACHE_DIR = $Cache
+    $env:VICTORY_DATA_DIR = $DataDir
+    $env:VICTORY_FIDELITYFX_DIR = $FfxDir
+    $env:TEMP = $TmpDir
+    $env:TMP = $TmpDir
+    $env:VICTORY_LOG = 'warn,victory_gpu::host=info,victory_gpu::streamline=info'
+    $env:VICTORY_TIMER_LOG = '1'
+}
+
 & $Runner @warmArgs
 $code = $LASTEXITCODE
 

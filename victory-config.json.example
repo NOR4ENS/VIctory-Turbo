@@ -1,0 +1,93 @@
+{
+  // =============================================================================
+  // VICTORY-NVIDIA-AMD Portable Configuration
+  // Copy this file to victory-config.json and edit values as needed.
+  // Environment variables VICTORY_CFG_* override these settings (e.g., VICTORY_CFG_GPU_MODE=performance).
+  // =============================================================================
+
+  // -----------------------------------------------------------------------------
+  // GPU & Performance Mode
+  // -----------------------------------------------------------------------------
+  "gpuMode": "balanced",              // "balanced" | "performance" | "low-gpu"
+  "textureRoomPercent": 80,           // 70-86: VRAM budget for textures (% of VRAM)
+  "pipelineWorkers": 4,               // 2-6: Parallel pipeline compilation workers
+  "thinThreads": 4,                   // 2-6: Thin upload threads
+  "joinParts": 8,                     // 4-8: Join parts for pipeline merging
+  "dstorageWorkers": 6,               // 4-6: DirectStorage workers (4 for HDD, 6 for SSD)
+  "frameGen": true,                   // true/false: Enable FSR 3 Frame Generation
+  "upscaleMode": "quality",           // "quality" | "performance" | "balanced"
+  "console": "series-s",              // "series-s" | "series-x": Target console profile
+  "native1440p": false,               // true/false: Native 1440p (Series X only)
+  "windowsBarMb": 0,                  // 0-3072: Resizable BAR window size in MB (0 = auto)
+
+  // -----------------------------------------------------------------------------
+  // Display & Pacing
+  // -----------------------------------------------------------------------------
+  "allowTearing": true,               // true/false: Allow tearing (lower latency)
+  "vsync": false,                     // true/false: Enable VSync
+  "borderless": true,                 // true/false: Borderless windowed mode
+
+  // -----------------------------------------------------------------------------
+  // Memory & Residency
+  // -----------------------------------------------------------------------------
+  "residency": true,                  // true/false: Keep resources resident
+  "allocatorTrim": true,              // true/false: Trim allocator periodically
+  "watchdogSecs": 180,                // 180: Watchdog timeout in seconds
+  "pipelineBook": true,               // true/false: Record pipelines on first run
+  "thin": true,                       // true/false: Use thin uploads
+
+  // -----------------------------------------------------------------------------
+  // Pipeline & Upload Tuning
+  // -----------------------------------------------------------------------------
+  "relay": 2,                         // 2: Relay count
+  "relayCopy": true,                  // true/false: Copy on relay
+  "wideBack": true,                   // true/false: Wide back buffer
+  "cardRehashRuns": 1,                // 1: Card rehash runs
+  "joinCopies": 1,                    // 1: Join copies
+  "cardSteps": 2,                     // 2: Card steps
+  "cardAwake": true,                  // true/false: Keep card awake
+  "cardBuffersMinKb": 64,             // 64: Minimum card buffer size in KB
+  "indirectWindow": true,             // true/false: Indirect draw window
+  "indirectBatch": 2,                 // 2: Indirect batch size
+  "uploadAhead": true,                // true/false: Upload ahead
+  "showAfter": true,                  // true/false: Show after upload
+  "mapThreads": 1,                    // 1: Map threads
+  "texspkPassMs": 24,                 // 24: Texture spike pass milliseconds
+  "passesHot": true,                  // true/false: Hot passes
+  "helperPriority": true,             // true/false: Helper thread priority
+  "wcNoBack": true,                   // true/false: Write-combine no back
+  "wcNoBackMinKb": 1024,              // 1024: WC no-back minimum KB
+  "softViews": "copies",              // "copies" | "views": Soft view strategy
+  "texturePool": true,                // true/false: Texture pool
+  "ripeBlocks": 0,                    // 0: Ripe blocks threshold
+  "textureNoWait": true,              // true/false: Texture no wait
+  "textureCatchup": true,             // true/false: Texture catch-up
+  "textureStageMs": 32,               // 32: Texture stage milliseconds
+  "levelsOnDemand": false,            // true/false: Levels on demand
+  "preludeUploads": true,             // true/false: Prelude uploads
+  "showNewLater": true,               // true/false: Show new later
+  "poolSmall": false,                 // true/false: Small pool
+  "tabledReread": true,               // true/false: Tabled re-read
+  "queueHostTextures": false,         // true/false: Queue host textures
+  "heapSyncFirst": true,              // true/false: Heap sync first
+  "syncInPlace": true,                // true/false: Sync in place
+  "spansQuick": true,                 // true/false: Quick spans
+  "syncFine": true,                   // true/false: Fine sync
+  "heapSyncAtSubmit": true,           // true/false: Heap sync at submit
+
+  // -----------------------------------------------------------------------------
+  // Controls
+  // -----------------------------------------------------------------------------
+  "kbmPc": true,                      // true/false: Keyboard/mouse PC mode
+  "onePad": true                      // true/false: Single virtual gamepad
+
+  // -----------------------------------------------------------------------------
+  // Auto-resolved paths (do not edit; managed by scripts)
+  // -----------------------------------------------------------------------------
+  // "gameExe": "",
+  // "cacheDir": "",
+  // "dataDir": "",
+  // "logsDir": "",
+  // "tmpDir": "",
+  // "ffxDir": ""
+}
