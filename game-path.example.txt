@@ -1,0 +1,3 @@
+# Copy this file in game-path.txt (or specify the path upon first launch)
+# and enter the full path to your dump on a single line game_scarlett_master.exe:
+D:\Games\GTA6.Xbox.v1.0.2.1-CYBERLEEK\game_scarlett_master.exe
