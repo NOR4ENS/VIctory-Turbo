@@ -276,7 +276,19 @@ if (-not $SkipBook -and (Get-BookBytes) -lt 1MB) {
 
     # Export warmup config to environment
     if (Test-Path Function:\Export-ConfigForWarm) {
-        $envVars = Export-ConfigForWarm -Config $config -FoundExe $Exe -CacheDir $Cache -DataDir $DataDir -FfxDir $FfxDir -TmpDir $TmpDir -LogsDir $Logs -IsHdd $isHdd -Headless $Headless
+        $warmParams = @{
+            Config    = $config
+            GameExe   = $Exe
+            CacheDir  = $Cache
+            DataDir   = $DataDir
+            FfxDir    = $FfxDir
+            TmpDir    = $TmpDir
+            LogsDir   = $Logs
+            IsHdd     = $isHdd
+            Book      = $true
+        }
+        if ($Headless) { $warmParams.Headless = $true }
+        $envVars = Export-ConfigForWarm @warmParams
         foreach ($kv in $envVars.GetEnumerator()) {
             Set-Item -Path "Env:$($kv.Key)" -Value $kv.Value -Force
         }
@@ -355,7 +367,21 @@ Write-Host '   Runs at idle priority; Ctrl+C pauses safely and the next run resu
 
 # Export config for compilation step
 if (Test-Path Function:\Export-ConfigForWarm) {
-    $envVars = Export-ConfigForWarm -Config $config -FoundExe '' -CacheDir $Cache -DataDir $DataDir -FfxDir $FfxDir -TmpDir $TmpDir -LogsDir $Logs -IsHdd $isHdd -Headless $true
+    $warmParams = @{
+        Config    = $config
+        GameExe   = ''
+        CacheDir  = $Cache
+        DataDir   = $DataDir
+        FfxDir    = $FfxDir
+        TmpDir    = $TmpDir
+        LogsDir   = $Logs
+        IsHdd     = $isHdd
+        Headless  = $true
+        Used      = $Used
+        Limit     = $Limit
+        Jobs      = $Jobs
+    }
+    $envVars = Export-ConfigForWarm @warmParams
     foreach ($kv in $envVars.GetEnumerator()) {
         Set-Item -Path "Env:$($kv.Key)" -Value $kv.Value -Force
     }

@@ -17,34 +17,86 @@ echo  VIctory-NVIDIA-AMD Portable - Unified Installer
 echo =========================================================================
 echo.
 
-:: Convert forward-slash args to dash for PowerShell
-set "ALL_ARGS=%*"
-set "ALL_ARGS=%ALL_ARGS:/desktop=-DesktopShortcut%"
-set "ALL_ARGS=%ALL_ARGS:/startmenu=-StartMenuShortcut%"
-set "ALL_ARGS=%ALL_ARGS:/autowarm=-AutoWarm%"
-set "ALL_ARGS=%ALL_ARGS:/noffx=-NoFfx%"
-set "ALL_ARGS=%ALL_ARGS:/force=-Force%"
-set "ALL_ARGS=%ALL_ARGS:/uninstall=-Uninstall%"
-set "ALL_ARGS=%ALL_ARGS:/check=-CheckOnly%"
-set "ALL_ARGS=%ALL_ARGS:/lowgpu=-DefaultGpuMode low-gpu%"
-set "ALL_ARGS=%ALL_ARGS:/performance=-DefaultGpuMode performance%"
-set "ALL_ARGS=%ALL_ARGS:/balanced=-DefaultGpuMode balanced%"
+:: Parse arguments properly using a loop
+set "PS_ARGS="
+:parse_args
+if "%~1"=="" goto run_installer
 
-:: Handle /game:path or /game=path
-set "ARGS=%ALL_ARGS%"
-for %%a in (%ALL_ARGS%) do (
-    if /i "%%a"=="/game:" (
-        set "ARGS=%ARGS:/game:=-GamePath %"
-    )
-    if /i "%%a"=="/game=" (
-        set "ARGS=%ARGS:/game==-GamePath %"
-    )
+if /i "%~1"=="/desktop" (
+    set "PS_ARGS=%PS_ARGS% -DesktopShortcut"
+    shift
+    goto parse_args
+)
+if /i "%~1"=="/startmenu" (
+    set "PS_ARGS=%PS_ARGS% -StartMenuShortcut"
+    shift
+    goto parse_args
+)
+if /i "%~1"=="/autowarm" (
+    set "PS_ARGS=%PS_ARGS% -AutoWarm"
+    shift
+    goto parse_args
+)
+if /i "%~1"=="/noffx" (
+    set "PS_ARGS=%PS_ARGS% -NoFfx"
+    shift
+    goto parse_args
+)
+if /i "%~1"=="/force" (
+    set "PS_ARGS=%PS_ARGS% -Force"
+    shift
+    goto parse_args
+)
+if /i "%~1"=="/uninstall" (
+    set "PS_ARGS=%PS_ARGS% -Uninstall"
+    shift
+    goto parse_args
+)
+if /i "%~1"=="/check" (
+    set "PS_ARGS=%PS_ARGS% -CheckOnly"
+    shift
+    goto parse_args
+)
+if /i "%~1"=="/lowgpu" (
+    set "PS_ARGS=%PS_ARGS% -DefaultGpuMode low-gpu"
+    shift
+    goto parse_args
+)
+if /i "%~1"=="/performance" (
+    set "PS_ARGS=%PS_ARGS% -DefaultGpuMode performance"
+    shift
+    goto parse_args
+)
+if /i "%~1"=="/balanced" (
+    set "PS_ARGS=%PS_ARGS% -DefaultGpuMode balanced"
+    shift
+    goto parse_args
 )
 
-echo Running installer with arguments: %ARGS%
+:: Handle /game:path or /game=path
+if /i "%~1"=="/game:*" (
+    set "arg=%~1"
+    set "PS_ARGS=%PS_ARGS% -GamePath %arg:/game:=%
+    shift
+    goto parse_args
+)
+if /i "%~1"=="/game=*" (
+    set "arg=%~1"
+    set "PS_ARGS=%PS_ARGS% -GamePath %arg:/game==%
+    shift
+    goto parse_args
+)
+
+:: Unknown argument - pass through (for future compatibility)
+set "PS_ARGS=%PS_ARGS% %~1"
+shift
+goto parse_args
+
+:run_installer
+echo Running installer with arguments: %PS_ARGS%
 echo.
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_PS1%" %ARGS%
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_PS1%" %PS_ARGS%
 
 echo.
 echo =========================================================================

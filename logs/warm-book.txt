@@ -1,0 +1,17 @@
+C:\Users\Xypic\OneDrive\Documents\VIctory-NVIDIA-AMD-Portable\VIctory-Turbo\D3D12\D3D12Core.dll is the D3D12 Agility SDK 1.620: asking Windows for that version.
+build          unknown (b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93)
+mapped at      0x7ff9078c0000 (preferred 0x140000000)
+title          7952987A, storage C:\Users\Xypic\OneDrive\Documents\VIctory-NVIDIA-AMD-Portable\VIctory-Turbo\data\7952987A/storage (2048 MB)
+console        Xbox Series S
+title dll      xboxbvhbuilder.dll at 0x7ff956560000
+title dll      amd_fidelityfx_loader_xbox.dll at 0x7ff9a20f0000
+title dll      libhttpclient.gdk.dll at 0x7ff94a560000
+title dll      bink2scarlett.dll at 0x7ff962c70000
+bound          xboxbvhbuilder.dll: 9 hle, 48 host, 0 title, 0 missing
+bound          amd_fidelityfx_loader_xbox.dll: 4 hle, 18 host, 0 title, 0 missing
+bound          libhttpclient.gdk.dll: 27 hle, 171 host, 0 title, 0 missing
+bound          bink2scarlett.dll: 7 hle, 53 host, 0 title, 0 missing
+bound          game_scarlett_master.exe: 94 hle, 421 host, 72 title, 0 missing
+watchdog       180 s (5/5 sites patched)
+title dll      amd_fidelityfx_upscaler_xbox.dll at 0x7ff956110000 (loaded by the title)
+bound          amd_fidelityfx_upscaler_xbox.dll: 7 hle, 79 host, 0 title, 0 missing
